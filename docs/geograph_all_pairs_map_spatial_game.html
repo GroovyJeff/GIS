@@ -1,0 +1,1938 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoGraph — All-Pairs Distance Explorer & Spatial Game</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Leaflet.js CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Custom scrollbar & Leaflet overrides */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Custom Marker Styling */
+    .geograph-node-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-family: 'Inter', sans-serif;
+      font-weight: 700;
+      font-size: 11px;
+      color: #ffffff;
+      background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(59, 130, 246, 0.45);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      cursor: grab;
+    }
+    .geograph-node-icon:hover {
+      transform: scale(1.15);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(96, 165, 250, 0.8);
+    }
+    .geograph-node-icon:active {
+      cursor: grabbing;
+    }
+
+    /* Edge Distance Label Tooltip */
+    .edge-distance-tooltip {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(4px);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    html:not(.dark) .edge-distance-tooltip {
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      border: 1px solid rgba(100, 116, 139, 0.35);
+    }
+    .edge-distance-tooltip::before {
+      display: none !important;
+    }
+
+    /* Leaflet popup customization */
+    .leaflet-popup-content-wrapper {
+      border-radius: 12px !important;
+      padding: 0 !important;
+      overflow: hidden;
+    }
+    .dark .leaflet-popup-content-wrapper,
+    .dark .leaflet-popup-tip {
+      background-color: #1e293b !important;
+      color: #f1f5f9 !important;
+    }
+    .leaflet-popup-content {
+      margin: 12px 14px !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased overflow-x-hidden select-none">
+
+  <!-- App Container -->
+  <div class="flex flex-col lg:flex-row h-screen w-screen overflow-hidden">
+
+    <!-- LEFT / TOP: Interactive Map Canvas -->
+    <div class="relative flex-1 h-[52vh] lg:h-full w-full overflow-hidden">
+      <div id="map" class="w-full h-full z-0"></div>
+
+      <!-- Floating Top-Left Brand & Quick Hint -->
+      <div class="absolute top-3 left-3 z-[1000] flex flex-col gap-2 max-w-[calc(100vw-6rem)] pointer-events-none">
+        <div class="pointer-events-auto inline-flex items-center gap-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 px-3.5 py-2 rounded-xl shadow-lg">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-sm">
+            <i data-lucide="waypoints" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h1 class="text-sm font-bold tracking-tight leading-none">GeoGraph</h1>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Click map to drop nodes • Drag to move</p>
+          </div>
+        </div>
+
+        <!-- Basemap Selector & Tile Status Pill -->
+        <div class="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-lg text-xs">
+          <label for="basemap-select" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+            <i data-lucide="layers" class="w-3.5 h-3.5 text-blue-500"></i>
+            Basemap:
+          </label>
+          <select id="basemap-select" class="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="carto-voyager" selected>CARTO Voyager</option>
+            <option value="carto-positron">CARTO Positron Light</option>
+            <option value="carto-dark">CARTO Dark Matter</option>
+            <option value="esri-street">Esri World Street</option>
+            <option value="vector-land">Vector Land Grid (No Tiles)</option>
+          </select>
+
+          <div class="h-4 w-[1px] bg-slate-200 dark:bg-slate-700 hidden sm:block"></div>
+
+          <!-- Geodesic Earth Model Toggle -->
+          <div class="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700" title="Switch Earth Geometry Model">
+            <button id="model-wgs84" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-600 text-white transition">WGS84 Ellipsoid</button>
+            <button id="model-sphere" class="px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition">Spherical</button>
+          </div>
+
+          <span id="tile-status-badge" class="hidden items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+            <i data-lucide="alert-triangle" class="w-3 h-3 shrink-0"></i>
+            <span id="tile-status-text">Tile issue — fallback active</span>
+          </span>
+        </div>
+
+        <!-- Active Challenge Banner (Visible in Challenge Mode) -->
+        <div id="challenge-banner" class="hidden pointer-events-auto bg-indigo-600/95 dark:bg-indigo-950/95 backdrop-blur-md text-white border border-indigo-400/40 rounded-xl p-3 shadow-xl max-w-md transition-all">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-slate-950 rounded">Challenge</span>
+                <h2 id="challenge-title" class="text-xs font-bold">Equilateral Triangle</h2>
+              </div>
+              <p id="challenge-desc" class="text-[11px] text-indigo-100 mt-1 leading-relaxed">
+                Place 3 points on the map so all 3 sides have equal length!
+              </p>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-[10px] uppercase tracking-wider text-indigo-200">Accuracy</div>
+              <div id="challenge-score" class="text-lg font-mono font-bold text-amber-300">--%</div>
+            </div>
+          </div>
+          <div class="mt-2 pt-2 border-t border-indigo-400/25 flex items-center justify-between gap-2 text-[11px]">
+            <span id="challenge-hint" class="text-indigo-200 truncate">Place 3 points to calculate score</span>
+            <button id="btn-next-challenge" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-medium transition shrink-0">
+              Next Puzzle →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Top-Right Map Overlay Controls -->
+      <div class="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
+        <!-- Theme & Label Toggle -->
+        <div class="flex items-center gap-1.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 p-1.5 rounded-xl shadow-lg">
+          <button id="btn-toggle-labels" title="Toggle Edge Distance Labels" class="p-2 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 transition flex items-center gap-1.5 text-xs font-medium">
+            <i data-lucide="tag" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Labels</span>
+          </button>
+          <button id="btn-toggle-theme" title="Toggle UI Dark/Light Mode" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition" aria-label="Toggle Theme">
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+          </button>
+        </div>
+
+        <!-- Overlay Graph Mode Selector (Complete Graph, MST, TSP) -->
+        <div class="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 p-1.5 rounded-xl shadow-lg flex flex-col gap-1">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1.5">Overlay</span>
+          <button data-overlay="all" class="overlay-btn active px-2.5 py-1.5 rounded-lg text-xs font-medium text-left flex items-center justify-between gap-2 bg-blue-600 text-white transition">
+            <span>All Pairs (Kₙ)</span>
+            <span id="badge-edges-count" class="text-[10px] font-mono opacity-80">0</span>
+          </button>
+          <button data-overlay="mst" class="overlay-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-left flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition">
+            <span>Min Spanning Tree</span>
+            <i data-lucide="git-fork" class="w-3.5 h-3.5 opacity-70"></i>
+          </button>
+          <button data-overlay="tsp" class="overlay-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-left flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition">
+            <span>TSP Tour (Approx)</span>
+            <i data-lucide="route" class="w-3.5 h-3.5 opacity-70"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Floating Bottom-Left Action Bar & Legend -->
+      <div class="absolute bottom-4 left-3 right-3 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Action Buttons -->
+        <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 p-1.5 rounded-xl shadow-lg">
+          <button id="btn-undo" class="px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition disabled:opacity-40">
+            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+            <span>Undo</span>
+          </button>
+          <button id="btn-fit" class="px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition">
+            <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            <span>Fit Bounds</span>
+          </button>
+          <button id="btn-mercator-chord" title="Compare curved geodesic arc against straight Web Mercator chord" class="px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition">
+            <i data-lucide="spline" class="w-3.5 h-3.5 text-amber-500"></i>
+            <span>Mercator Chord</span>
+          </button>
+          <button id="btn-clear" class="px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center gap-1.5 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>Clear</span>
+          </button>
+        </div>
+
+        <!-- Color Scale Legend & Distortion Readout -->
+        <div class="pointer-events-auto hidden sm:flex items-center gap-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-lg text-[11px]">
+          <span id="chord-distortion-pill" class="hidden text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+            Hover edge for Mercator distortion
+          </span>
+          <span class="text-emerald-500 font-semibold flex items-center gap-1">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Shortest
+          </span>
+          <div class="w-14 h-1.5 rounded-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500"></div>
+          <span class="text-rose-500 font-semibold flex items-center gap-1">
+            Longest <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT / BOTTOM: Dashboard Sidebar -->
+    <aside class="w-full lg:w-[440px] xl:w-[480px] h-[48vh] lg:h-full bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-2xl">
+
+      <!-- Mode Switcher & Unit Toggle Header -->
+      <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-950/40">
+        <!-- Sandbox vs Game Mode -->
+        <div class="inline-flex p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800">
+          <button id="mode-sandbox" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="compass" class="w-3.5 h-3.5 text-blue-500"></i>
+            Sandbox
+          </button>
+          <button id="mode-challenge" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition flex items-center gap-1.5">
+            <i data-lucide="trophy" class="w-3.5 h-3.5 text-amber-500"></i>
+            Challenges
+          </button>
+        </div>
+
+        <!-- Unit Selector -->
+        <div class="inline-flex p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 text-xs font-mono">
+          <button data-unit="km" class="unit-btn px-2.5 py-1 rounded-lg font-semibold bg-blue-600 text-white transition">km</button>
+          <button data-unit="mi" class="unit-btn px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">mi</button>
+          <button data-unit="m" class="unit-btn px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">m</button>
+          <button data-unit="ft" class="unit-btn px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">ft</button>
+        </div>
+      </div>
+
+      <!-- Presets & Export Toolbar -->
+      <div class="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+          <label for="preset-select" class="text-slate-500 dark:text-slate-400 shrink-0 font-medium">Presets:</label>
+          <select id="preset-select" class="w-full max-w-[190px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">-- Load Map Preset --</option>
+            <option value="us-cities">US Major Cities (5)</option>
+            <option value="eu-capitals">European Capitals (5)</option>
+            <option value="bermuda">Bermuda Triangle (3)</option>
+            <option value="world-wonders">World Landmarks (6)</option>
+            <option value="local-square">Albuquerque Demo (4)</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btn-export-csv" title="Export CSV" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium flex items-center gap-1 transition">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+            CSV
+          </button>
+          <button id="btn-export-json" title="Export JSON" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium flex items-center gap-1 transition">
+            <i data-lucide="braces" class="w-3.5 h-3.5"></i>
+            JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-4 gap-2 p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/20">
+        <div class="p-2 rounded-xl bg-white dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Nodes / Pairs</div>
+          <div class="text-sm font-mono font-bold mt-0.5"><span id="stat-nodes">0</span> <span class="text-slate-400 font-normal">/</span> <span id="stat-pairs">0</span></div>
+        </div>
+        <div class="p-2 rounded-xl bg-white dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
+          <div class="text-[10px] uppercase tracking-wider text-emerald-500 font-semibold">Min Dist</div>
+          <div id="stat-min" class="text-sm font-mono font-bold mt-0.5 truncate">--</div>
+        </div>
+        <div class="p-2 rounded-xl bg-white dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
+          <div class="text-[10px] uppercase tracking-wider text-rose-500 font-semibold">Max (Diam)</div>
+          <div id="stat-max" class="text-sm font-mono font-bold mt-0.5 truncate">--</div>
+        </div>
+        <div class="p-2 rounded-xl bg-white dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
+          <div class="text-[10px] uppercase tracking-wider text-blue-500 font-semibold">MST Length</div>
+          <div id="stat-mst" class="text-sm font-mono font-bold mt-0.5 truncate">--</div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs for Data Views -->
+      <div class="flex border-b border-slate-200 dark:border-slate-800 px-3 pt-1 gap-4 text-xs font-semibold">
+        <button data-tab="matrix" class="tab-btn active pb-2.5 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 flex items-center gap-1.5 transition">
+          <i data-lucide="grid" class="w-3.5 h-3.5"></i>
+          Distance Matrix
+        </button>
+        <button data-tab="pairs" class="tab-btn pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="list-ordered" class="w-3.5 h-3.5"></i>
+          Sorted Pairs
+        </button>
+        <button data-tab="nodes" class="tab-btn pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+          Points (<span id="tab-nodes-count">0</span>)
+        </button>
+      </div>
+
+      <!-- Tab Content Area (Scrollable) -->
+      <div class="flex-1 overflow-y-auto p-3 relative">
+
+        <!-- TAB 1: Symmetric Distance Matrix -->
+        <div id="view-matrix" class="tab-view h-full flex flex-col">
+          <div id="matrix-empty" class="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-400">
+            <i data-lucide="mouse-pointer-click" class="w-10 h-10 mb-2 opacity-50"></i>
+            <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No Points Placed Yet</p>
+            <p class="text-xs mt-1 max-w-xs">Click anywhere on the map to place points (P1, P2...) or load a preset above.</p>
+          </div>
+
+          <div id="matrix-container" class="hidden overflow-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+            <table id="distance-matrix-table" class="w-full text-left border-collapse font-mono text-xs">
+              <!-- Dynamically Populated -->
+            </table>
+          </div>
+          <p id="matrix-hint" class="hidden text-[11px] text-slate-400 mt-2 flex items-center gap-1">
+            <i data-lucide="sparkles" class="w-3 h-3 text-blue-500"></i>
+            Hover any cell to highlight that geodesic edge on the map.
+          </p>
+        </div>
+
+        <!-- TAB 2: Pairwise Sorted Edge List -->
+        <div id="view-pairs" class="tab-view hidden space-y-2">
+          <div class="flex items-center justify-between text-[11px] text-slate-400 pb-1">
+            <span>Sorted shortest → longest</span>
+            <span>Total Kₙ: <strong id="stat-total-kn" class="font-mono text-slate-600 dark:text-slate-200">--</strong></span>
+          </div>
+          <div id="pairs-list" class="space-y-1.5">
+            <!-- Dynamically Populated -->
+          </div>
+        </div>
+
+        <!-- TAB 3: Nodes Manager -->
+        <div id="view-nodes" class="tab-view hidden space-y-2">
+          <p class="text-[11px] text-slate-400 pb-1">Click a label to rename, or drag markers directly on the map.</p>
+          <div id="nodes-list" class="space-y-2">
+            <!-- Dynamically Populated -->
+          </div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast Notification Banner -->
+  <div id="toast" class="fixed bottom-4 right-4 z-[2000] transform translate-y-16 opacity-0 transition-all duration-300 pointer-events-none bg-slate-900 dark:bg-slate-800 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toast-msg">Notification</span>
+  </div>
+
+  <script>
+    /**
+     * GeoGraph — Interactive All-Pairs Geodesic Graph & Spatial Puzzle Game
+     * Uses Leaflet.js, WGS84 Ellipsoidal & Spherical Geodesics, and Great-Circle Arcs.
+     */
+
+    // =========================================================================
+    // 1. STATE & CONSTANTS
+    // =========================================================================
+    const EARTH_RADIUS_KM = 6371.0088;
+
+    // WGS84 Ellipsoid Defining Parameters
+    const WGS84 = {
+      a: 6378137.0,             // Semi-major axis (meters)
+      f: 1 / 298.257223563,     // Flattening
+      b: 6378137.0 * (1 - 1 / 298.257223563), // Semi-minor axis (meters)
+    };
+
+    const UNIT_CONFIG = {
+      km: { label: 'km', factor: 1, decimals: 2 },
+      mi: { label: 'mi', factor: 0.62137119, decimals: 2 },
+      m:  { label: 'm',  factor: 1000, decimals: 0 },
+      ft: { label: 'ft', factor: 3280.8399, decimals: 0 },
+    };
+
+    const PRESETS = {
+      'us-cities': [
+        { name: 'New York', lat: 40.7128, lng: -74.0060 },
+        { name: 'Chicago', lat: 41.8781, lng: -87.6298 },
+        { name: 'Denver', lat: 39.7392, lng: -104.9903 },
+        { name: 'Los Angeles', lat: 34.0522, lng: -118.2437 },
+        { name: 'Miami', lat: 25.7617, lng: -80.1918 },
+      ],
+      'eu-capitals': [
+        { name: 'London', lat: 51.5074, lng: -0.1278 },
+        { name: 'Paris', lat: 48.8566, lng: 2.3522 },
+        { name: 'Berlin', lat: 52.5200, lng: 13.4050 },
+        { name: 'Rome', lat: 41.9028, lng: 12.4964 },
+        { name: 'Madrid', lat: 40.4168, lng: -3.7038 },
+      ],
+      'bermuda': [
+        { name: 'Miami', lat: 25.7617, lng: -80.1918 },
+        { name: 'Bermuda', lat: 32.3078, lng: -64.7505 },
+        { name: 'San Juan', lat: 18.4655, lng: -66.1057 },
+      ],
+      'world-wonders': [
+        { name: 'Giza', lat: 29.9792, lng: 31.1342 },
+        { name: 'Colosseum', lat: 41.8902, lng: 12.4922 },
+        { name: 'Taj Mahal', lat: 27.1751, lng: 78.0421 },
+        { name: 'Great Wall', lat: 40.4319, lng: 116.5704 },
+        { name: 'Machu Picchu', lat: -13.1631, lng: -72.5450 },
+        { name: 'Chichen Itza', lat: 20.6843, lng: -88.5678 },
+      ],
+      'local-square': [
+        { name: 'Old Town', lat: 35.0956, lng: -106.6696 },
+        { name: 'UNM', lat: 35.0844, lng: -106.6198 },
+        { name: 'Sandia Peak', lat: 35.2106, lng: -106.4494 },
+        { name: 'Sunport', lat: 35.0433, lng: -106.6129 },
+      ],
+    };
+
+    const CHALLENGES = [
+      {
+        id: 'equilateral',
+        title: 'Equilateral Geodesic Triangle',
+        desc: 'Place exactly 3 points so that all 3 true geodesic sides have equal length.',
+        requiredNodes: 3,
+        evaluate: (nodes, edges) => {
+          if (nodes.length < 3) return { score: null, hint: `Place ${3 - nodes.length} more point(s).` };
+          if (nodes.length > 3) return { score: 0, hint: 'Remove extra points — requires exactly 3 points!' };
+          const d = edges.map(e => e.distKm);
+          const mean = (d[0] + d[1] + d[2]) / 3;
+          if (mean === 0) return { score: 0, hint: 'Points cannot overlap!' };
+          const maxDev = Math.max(...d.map(val => Math.abs(val - mean) / mean));
+          const score = Math.max(0, Math.round((1 - maxDev * 1.5) * 100));
+          return {
+            score,
+            hint: score >= 95 ? 'Masterful geodesic symmetry!' : `Side spread: ${formatDist(Math.min(...d))} to ${formatDist(Math.max(...d))}`
+          };
+        }
+      },
+      {
+        id: 'target-500',
+        title: 'Target Geodesic: 500 km',
+        desc: 'Place 2 points whose geodesic distance is as close to 500.0 km (310.7 mi) as possible.',
+        requiredNodes: 2,
+        evaluate: (nodes, edges) => {
+          if (nodes.length < 2) return { score: null, hint: `Place ${2 - nodes.length} more point(s).` };
+          if (nodes.length > 2) return { score: 0, hint: 'Requires exactly 2 points! Delete extras.' };
+          const dist = edges[0].distKm;
+          const target = 500;
+          const errRatio = Math.abs(dist - target) / target;
+          const score = Math.max(0, Math.round((1 - errRatio * 2) * 100));
+          return {
+            score,
+            hint: `Current: ${formatDist(dist)} (Target: ${formatDist(target)})`
+          };
+        }
+      },
+      {
+        id: 'square-4',
+        title: 'Geodesic Quad / Square',
+        desc: 'Place 4 points forming a regular geodesic square (4 equal sides and 2 equal diagonals).',
+        requiredNodes: 4,
+        evaluate: (nodes, edges) => {
+          if (nodes.length < 4) return { score: null, hint: `Place ${4 - nodes.length} more point(s).` };
+          if (nodes.length > 4) return { score: 0, hint: 'Requires exactly 4 points!' };
+          const sorted = [...edges].map(e => e.distKm).sort((a, b) => a - b);
+          const sides = sorted.slice(0, 4);
+          const diags = sorted.slice(4, 6);
+          const sideMean = sides.reduce((a, b) => a + b, 0) / 4;
+          const diagMean = diags.reduce((a, b) => a + b, 0) / 2;
+          if (sideMean === 0) return { score: 0, hint: 'Points overlap!' };
+          const sideErr = Math.max(...sides.map(s => Math.abs(s - sideMean) / sideMean));
+          const ratioErr = Math.abs((diagMean / sideMean) - Math.SQRT2) / Math.SQRT2;
+          const score = Math.max(0, Math.round((1 - (sideErr + ratioErr) * 1.4) * 100));
+          return {
+            score,
+            hint: score >= 92 ? 'Crisp geodesic quadrilateral!' : `Diagonal/Side ratio: ${(diagMean / sideMean).toFixed(2)} (Planar ideal: 1.41)`
+          };
+        }
+      },
+      {
+        id: 'collinear-3',
+        title: 'Great-Circle / Geodesic Alignment',
+        desc: 'Place 3 points along a curved geodesic arc so d(A,B) + d(B,C) = d(A,C). Notice how it curves on Mercator!',
+        requiredNodes: 3,
+        evaluate: (nodes, edges) => {
+          if (nodes.length < 3) return { score: null, hint: `Place ${3 - nodes.length} more point(s).` };
+          if (nodes.length > 3) return { score: 0, hint: 'Requires exactly 3 points!' };
+          const sorted = [...edges].map(e => e.distKm).sort((a, b) => a - b);
+          const sumTwo = sorted[0] + sorted[1];
+          const longest = sorted[2];
+          if (longest === 0) return { score: 0, hint: 'Points overlap!' };
+          const excess = (sumTwo - longest) / longest;
+          const score = Math.max(0, Math.round((1 - excess * 8) * 100));
+          return {
+            score,
+            hint: score >= 96 ? 'Spot-on geodesic alignment!' : `Detour excess: ${(excess * 100).toFixed(2)}%`
+          };
+        }
+      }
+    ];
+
+    const state = {
+      nodes: [],               // { id, code, name, lat, lng, marker }
+      nextCounter: 1,
+      unit: 'km',
+      geodesicModel: 'wgs84',  // 'wgs84' | 'sphere'
+      showMercatorChord: false,
+      showLabels: true,
+      basemap: 'carto-voyager',
+      overlayMode: 'all',      // 'all' | 'mst' | 'tsp'
+      appMode: 'sandbox',      // 'sandbox' | 'challenge'
+      challengeIdx: 0,
+      highlightedPairKey: null,
+      edges: [],               // Computed pairwise edges with azimuths & distortion
+      polylines: new Map()     // pairKey -> L.polyline
+    };
+
+    // =========================================================================
+    // 2. INITIALIZE MAP & BASEMAP PROVIDERS (WITH FALLBACK)
+    // =========================================================================
+    const BASEMAPS = {
+      'carto-voyager': {
+        label: 'CARTO Voyager',
+        url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+        options: {
+          subdomains: 'abcd',
+          maxZoom: 20,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }
+      },
+      'carto-positron': {
+        label: 'CARTO Positron Light',
+        url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+        options: {
+          subdomains: 'abcd',
+          maxZoom: 20,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }
+      },
+      'carto-dark': {
+        label: 'CARTO Dark Matter',
+        url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+        options: {
+          subdomains: 'abcd',
+          maxZoom: 20,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }
+      },
+      'esri-street': {
+        label: 'Esri World Street Map',
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        options: {
+          maxZoom: 19,
+          attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, iPC, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), and the GIS User Community'
+        }
+      },
+      'vector-land': {
+        label: 'Vector Land Grid (No Tiles)',
+        type: 'vector-grid',
+        attribution: 'GeoGraph Vector Land &amp; Coordinate Grid (Zero Tile Server)'
+      }
+    };
+
+    const map = L.map('map', {
+      center: [39.8283, -98.5795], // Center of US
+      zoom: 4,
+      zoomControl: false
+    });
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    let activeTileLayer = null;
+    const vectorGridLayerGroup = L.layerGroup();
+    const edgeLayerGroup = L.layerGroup().addTo(map);
+
+    /**
+     * Simplified continent & major landmass polygons [lat, lng] for zero-tile-server mode
+     */
+    const SIMPLIFIED_LANDMASSES = [
+      // North America
+      [[71.5, -156.5], [70.2, -141.0], [60.0, -140.0], [58.5, -134.0], [49.0, -125.0], [32.5, -117.1], [23.0, -110.0], [18.5, -104.0], [15.0, -92.5], [21.5, -87.0], [29.0, -95.0], [25.0, -80.2], [35.0, -75.5], [44.5, -67.0], [50.0, -56.0], [60.0, -64.5], [68.0, -82.0], [72.0, -95.0]],
+      // Greenland
+      [[83.0, -40.0], [76.5, -68.0], [60.5, -45.0], [68.0, -25.0], [78.0, -18.0]],
+      // South America
+      [[12.2, -71.5], [10.5, -62.0], [1.0, -50.0], [-6.0, -35.0], [-23.0, -43.0], [-34.8, -56.0], [-54.8, -68.0], [-42.0, -73.5], [-18.0, -70.5], [-4.5, -81.2], [8.5, -77.5]],
+      // Europe
+      [[71.0, 26.0], [69.5, 17.0], [58.0, 6.0], [43.5, -9.0], [36.0, -6.0], [43.5, 4.5], [40.5, 18.0], [45.5, 13.5], [54.5, 11.0], [55.5, 21.0], [60.0, 29.0], [67.0, 14.0]],
+      // Africa
+      [[37.0, 10.0], [35.8, -5.8], [21.0, -17.0], [14.7, -17.4], [4.5, -7.5], [4.5, 9.5], [-6.0, 12.2], [-22.5, 14.4], [-34.5, 18.5], [-29.0, 31.5], [-12.0, 40.5], [11.8, 51.2], [15.5, 40.0], [28.0, 33.5], [31.5, 32.0]],
+      // Asia & Middle East
+      [[41.0, 29.0], [36.0, 36.0], [26.0, 56.5], [13.0, 45.0], [23.5, 68.0], [8.0, 77.5], [22.0, 89.0], [13.5, 100.5], [1.3, 103.8], [10.5, 107.0], [21.5, 108.0], [31.2, 121.5], [37.5, 126.5], [40.0, 122.0], [53.0, 141.0], [60.0, 162.0], [66.0, -170.0], [72.0, 130.0], [70.0, 60.0], [56.0, 38.0]],
+      // Australia
+      [[-12.5, 131.0], [-17.5, 122.0], [-26.0, 113.5], [-34.5, 115.0], [-32.0, 133.5], [-38.5, 146.0], [-25.0, 153.0], [-16.5, 145.5]],
+      // Antarctica (simplified band)
+      [[-70.0, -180.0], [-70.0, -60.0], [-72.0, 0.0], [-68.0, 60.0], [-67.0, 120.0], [-72.0, 180.0], [-85.0, 180.0], [-85.0, -180.0]]
+    ];
+
+    function buildVectorGridLayer() {
+      vectorGridLayerGroup.clearLayers();
+
+      // Latitude / Longitude graticule lines every 15 deg
+      for (let lat = -75; lat <= 75; lat += 15) {
+        L.polyline([[lat, -180], [lat, 180]], {
+          color: lat === 0 ? '#3b82f6' : '#64748b',
+          weight: lat === 0 ? 1.5 : 0.75,
+          opacity: lat === 0 ? 0.5 : 0.25,
+          dashArray: lat === 0 ? null : '4, 4',
+          interactive: false
+        }).addTo(vectorGridLayerGroup);
+      }
+      for (let lng = -180; lng <= 180; lng += 15) {
+        L.polyline([[-85, lng], [85, lng]], {
+          color: lng === 0 ? '#3b82f6' : '#64748b',
+          weight: lng === 0 ? 1.5 : 0.75,
+          opacity: lng === 0 ? 0.5 : 0.25,
+          dashArray: lng === 0 ? null : '4, 4',
+          interactive: false
+        }).addTo(vectorGridLayerGroup);
+      }
+
+      // Simplified land polygons
+      SIMPLIFIED_LANDMASSES.forEach(poly => {
+        L.polygon(poly, {
+          color: '#0ea5e9',
+          weight: 1.2,
+          opacity: 0.55,
+          fillColor: '#10b981',
+          fillOpacity: 0.16,
+          interactive: false
+        }).addTo(vectorGridLayerGroup);
+      });
+    }
+
+    function setTileStatus(mode, message = '') {
+      const badge = document.getElementById('tile-status-badge');
+      const text = document.getElementById('tile-status-text');
+      if (!badge || !text) return;
+
+      if (mode === 'warning') {
+        badge.classList.remove('hidden');
+        badge.classList.add('inline-flex');
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30';
+        text.textContent = message || 'Tiles blocked/slow — switch basemap';
+      } else if (mode === 'fallback') {
+        badge.classList.remove('hidden');
+        badge.classList.add('inline-flex');
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30';
+        text.textContent = message || 'Vector Land Grid active';
+      } else {
+        badge.classList.add('hidden');
+        badge.classList.remove('inline-flex');
+      }
+    }
+
+    let tileErrorCount = 0;
+    let tileLoadCount = 0;
+
+    function applyBasemap(basemapKey, isAutoFallback = false) {
+      const cfg = BASEMAPS[basemapKey] || BASEMAPS['carto-voyager'];
+      state.basemap = basemapKey;
+
+      const selectEl = document.getElementById('basemap-select');
+      if (selectEl && selectEl.value !== basemapKey) {
+        selectEl.value = basemapKey;
+      }
+
+      if (activeTileLayer) {
+        map.removeLayer(activeTileLayer);
+        activeTileLayer = null;
+      }
+      map.removeLayer(vectorGridLayerGroup);
+
+      tileErrorCount = 0;
+      tileLoadCount = 0;
+
+      if (cfg.type === 'vector-grid') {
+        buildVectorGridLayer();
+        vectorGridLayerGroup.addTo(map);
+        setTileStatus(
+          isAutoFallback ? 'warning' : 'fallback',
+          isAutoFallback ? 'Raster tiles failed — Vector Grid active' : 'Zero-tile Vector Grid active'
+        );
+        return;
+      }
+
+      setTileStatus('none');
+      activeTileLayer = L.tileLayer(cfg.url, cfg.options);
+
+      activeTileLayer.on('tileload', () => {
+        tileLoadCount++;
+        if (tileLoadCount > 0 && tileErrorCount === 0) {
+          setTileStatus('none');
+        }
+      });
+
+      activeTileLayer.on('tileerror', () => {
+        tileErrorCount++;
+        if (tileErrorCount >= 4 && tileLoadCount === 0) {
+          showToast(`${cfg.label} tiles unreachable — switching to Vector Land Grid`);
+          applyBasemap('vector-land', true);
+        } else if (tileErrorCount >= 2) {
+          setTileStatus('warning', `${cfg.label} tile errors — try another basemap`);
+        }
+      });
+
+      activeTileLayer.addTo(map);
+    }
+
+    buildVectorGridLayer();
+    applyBasemap('carto-voyager');
+
+    // Click on map to add a point
+    map.on('click', (e) => {
+      addNode(e.latlng.lat, e.latlng.lng);
+    });
+
+    // =========================================================================
+    // 3. GEODESIC & GREAT-CIRCLE GEOMETRY ENGINE
+    // =========================================================================
+
+    const toRad = deg => (deg * Math.PI) / 180;
+    const toDeg = rad => (rad * 180) / Math.PI;
+    const normalizeBearing = deg => ((deg % 360) + 360) % 360;
+    const wrapLongitude = lng => ((((lng + 180) % 360) + 360) % 360) - 180;
+
+    /**
+     * Spherical Great-Circle Inverse Solver (Haversine + Forward/Reverse Azimuth)
+     */
+    function solveSphericalInverse(lat1, lon1, lat2, lon2) {
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const dPhi = toRad(lat2 - lat1);
+      const dLambda = toRad(wrapLongitude(lon2 - lon1));
+
+      const sinDPhi2 = Math.sin(dPhi / 2);
+      const sinDLam2 = Math.sin(dLambda / 2);
+      const a = sinDPhi2 * sinDPhi2 + Math.cos(phi1) * Math.cos(phi2) * sinDLam2 * sinDLam2;
+      const sigma = 2 * Math.atan2(Math.sqrt(Math.min(1, a)), Math.sqrt(Math.max(0, 1 - a)));
+      const distKm = EARTH_RADIUS_KM * sigma;
+
+      // Forward azimuth (alpha1)
+      const y1 = Math.sin(dLambda) * Math.cos(phi2);
+      const x1 = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+      const fwdAzimuth = normalizeBearing(toDeg(Math.atan2(y1, x1)));
+
+      // Reverse azimuth at destination (alpha2, forward direction continuing past B)
+      const y2 = Math.sin(dLambda) * Math.cos(phi1);
+      const x2 = -Math.cos(phi2) * Math.sin(phi1) + Math.sin(phi2) * Math.cos(phi1) * Math.cos(dLambda);
+      const revAzimuth = normalizeBearing(toDeg(Math.atan2(y2, x2)));
+
+      return { distKm, fwdAzimuth, revAzimuth };
+    }
+
+    /**
+     * WGS84 Ellipsoidal Inverse Solver (Vincenty's Inverse Formula with Spherical Antipodal Fallback)
+     */
+    function solveWGS84Inverse(lat1, lon1, lat2, lon2) {
+      const { a, b, f } = WGS84;
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const L = toRad(wrapLongitude(lon2 - lon1));
+
+      if (Math.abs(lat1 - lat2) < 1e-12 && Math.abs(L) < 1e-12) {
+        return { distKm: 0, fwdAzimuth: 0, revAzimuth: 0 };
+      }
+
+      const U1 = Math.atan((1 - f) * Math.tan(phi1));
+      const U2 = Math.atan((1 - f) * Math.tan(phi2));
+      const sinU1 = Math.sin(U1), cosU1 = Math.cos(U1);
+      const sinU2 = Math.sin(U2), cosU2 = Math.cos(U2);
+
+      let lambda = L;
+      let lambdaP;
+      let iterLimit = 100;
+      let sinSigma, cosSigma, sigma, sinAlpha, cosSqAlpha, cos2SigmaM;
+
+      do {
+        const sinLambda = Math.sin(lambda);
+        const cosLambda = Math.cos(lambda);
+        const term1 = cosU2 * sinLambda;
+        const term2 = cosU1 * sinU2 - sinU1 * cosU2 * cosLambda;
+        sinSigma = Math.sqrt(term1 * term1 + term2 * term2);
+        if (sinSigma === 0) return { distKm: 0, fwdAzimuth: 0, revAzimuth: 0 };
+
+        cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosLambda;
+        sigma = Math.atan2(sinSigma, cosSigma);
+        sinAlpha = (cosU1 * cosU2 * sinLambda) / sinSigma;
+        cosSqAlpha = 1 - sinAlpha * sinAlpha;
+        cos2SigmaM = cosSqAlpha !== 0 ? cosSigma - (2 * sinU1 * sinU2) / cosSqAlpha : 0;
+
+        const C = (f / 16) * cosSqAlpha * (4 + f * (4 - 3 * cosSqAlpha));
+        lambdaP = lambda;
+        lambda =
+          L +
+          (1 - C) *
+            f *
+            sinAlpha *
+            (sigma + C * sinSigma * (cos2SigmaM + C * cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM)));
+      } while (Math.abs(lambda - lambdaP) > 1e-12 && --iterLimit > 0);
+
+      // Antipodal / near-antipodal non-convergence fallback to spherical solver
+      if (iterLimit === 0) {
+        return solveSphericalInverse(lat1, lon1, lat2, lon2);
+      }
+
+      const uSq = (cosSqAlpha * (a * a - b * b)) / (b * b);
+      const A = 1 + (uSq / 16384) * (4096 + uSq * (-768 + uSq * (320 - 175 * uSq)));
+      const B = (uSq / 1024) * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
+      const deltaSigma =
+        B *
+        sinSigma *
+        (cos2SigmaM +
+          (B / 4) *
+            (cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM) -
+              (B / 6) * cos2SigmaM * (-3 + 4 * sinSigma * sinSigma) * (-3 + 4 * cos2SigmaM * cos2SigmaM)));
+
+      const distMeters = b * A * (sigma - deltaSigma);
+      const fwdAzimuth = normalizeBearing(
+        toDeg(Math.atan2(cosU2 * Math.sin(lambda), cosU1 * sinU2 - sinU1 * cosU2 * Math.cos(lambda)))
+      );
+      const revAzimuth = normalizeBearing(
+        toDeg(Math.atan2(cosU1 * Math.sin(lambda), -sinU1 * cosU2 + cosU1 * sinU2 * Math.cos(lambda)))
+      );
+
+      return {
+        distKm: distMeters / 1000.0,
+        fwdAzimuth,
+        revAzimuth
+      };
+    }
+
+    /**
+     * WGS84 Ellipsoidal Direct Solver (Vincenty's Direct Formula)
+     * Given start (lat1, lon1), initial azimuth alpha1 (deg), and distance sMeters, returns [lat, lng].
+     */
+    function solveWGS84Direct(lat1, lon1, alpha1Deg, sMeters) {
+      if (sMeters <= 0) return [lat1, wrapLongitude(lon1)];
+      const { a, b, f } = WGS84;
+      const phi1 = toRad(lat1);
+      const alpha1 = toRad(alpha1Deg);
+      const sinAlpha1 = Math.sin(alpha1);
+      const cosAlpha1 = Math.cos(alpha1);
+
+      const tanU1 = (1 - f) * Math.tan(phi1);
+      const cosU1 = 1 / Math.sqrt(1 + tanU1 * tanU1);
+      const sinU1 = tanU1 * cosU1;
+      const sigma1 = Math.atan2(tanU1, cosAlpha1);
+      const sinAlpha = cosU1 * sinAlpha1;
+      const cosSqAlpha = 1 - sinAlpha * sinAlpha;
+      const uSq = (cosSqAlpha * (a * a - b * b)) / (b * b);
+      const A = 1 + (uSq / 16384) * (4096 + uSq * (-768 + uSq * (320 - 175 * uSq)));
+      const B = (uSq / 1024) * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
+
+      let sigma = sMeters / (b * A);
+      let sigmaP;
+      let cos2SigmaM, sinSigma, cosSigma;
+      let iter = 0;
+
+      do {
+        cos2SigmaM = Math.cos(2 * sigma1 + sigma);
+        sinSigma = Math.sin(sigma);
+        cosSigma = Math.cos(sigma);
+        const deltaSigma =
+          B *
+          sinSigma *
+          (cos2SigmaM +
+            (B / 4) *
+              (cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM) -
+                (B / 6) * cos2SigmaM * (-3 + 4 * sinSigma * sinSigma) * (-3 + 4 * cos2SigmaM * cos2SigmaM)));
+        sigmaP = sigma;
+        sigma = sMeters / (b * A) + deltaSigma;
+      } while (Math.abs(sigma - sigmaP) > 1e-12 && ++iter < 50);
+
+      const tmp = sinU1 * sinSigma - cosU1 * cosSigma * cosAlpha1;
+      const phi2 = Math.atan2(
+        sinU1 * cosSigma + cosU1 * sinSigma * cosAlpha1,
+        (1 - f) * Math.sqrt(sinAlpha * sinAlpha + tmp * tmp)
+      );
+      const lambda = Math.atan2(sinSigma * sinAlpha1, cosU1 * cosSigma - sinU1 * sinSigma * cosAlpha1);
+      const C = (f / 16) * cosSqAlpha * (4 + f * (4 - 3 * cosSqAlpha));
+      const L =
+        lambda -
+        (1 - C) *
+          f *
+          sinAlpha *
+          (sigma + C * sinSigma * (cos2SigmaM + C * cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM)));
+
+      return [toDeg(phi2), wrapLongitude(lon1 + toDeg(L))];
+    }
+
+    /**
+     * Unified Geodesic Solver dispatching to WGS84 Ellipsoid or Spherical Great-Circle
+     */
+    function computeGeodesic(lat1, lon1, lat2, lon2) {
+      return state.geodesicModel === 'wgs84'
+        ? solveWGS84Inverse(lat1, lon1, lat2, lon2)
+        : solveSphericalInverse(lat1, lon1, lat2, lon2);
+    }
+
+    /**
+     * Sample intermediate waypoints along a true geodesic or spherical great circle (SLERP).
+     * Splits polyline segments cleanly at the antimeridian (+/- 180 deg) to prevent horizontal map wrap streaks.
+     */
+    function sampleGeodesicArcSegments(a, b, numSteps = 72) {
+      const geo = computeGeodesic(a.lat, a.lng, b.lat, b.lng);
+      const rawPoints = [];
+
+      if (geo.distKm < 0.05) {
+        rawPoints.push([a.lat, wrapLongitude(a.lng)], [b.lat, wrapLongitude(b.lng)]);
+      } else if (state.geodesicModel === 'wgs84') {
+        const totalMeters = geo.distKm * 1000;
+        rawPoints.push([a.lat, wrapLongitude(a.lng)]);
+        for (let i = 1; i < numSteps; i++) {
+          const frac = i / numSteps;
+          rawPoints.push(solveWGS84Direct(a.lat, a.lng, geo.fwdAzimuth, totalMeters * frac));
+        }
+        rawPoints.push([b.lat, wrapLongitude(b.lng)]);
+      } else {
+        // Spherical SLERP interpolation
+        const phi1 = toRad(a.lat), lam1 = toRad(a.lng);
+        const phi2 = toRad(b.lat), lam2 = toRad(b.lng);
+        const x1 = Math.cos(phi1) * Math.cos(lam1);
+        const y1 = Math.cos(phi1) * Math.sin(lam1);
+        const z1 = Math.sin(phi1);
+        const x2 = Math.cos(phi2) * Math.cos(lam2);
+        const y2 = Math.cos(phi2) * Math.sin(lam2);
+        const z2 = Math.sin(phi2);
+
+        const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+        const omega = Math.acos(dot);
+        const sinOmega = Math.sin(omega);
+
+        rawPoints.push([a.lat, wrapLongitude(a.lng)]);
+        if (sinOmega > 1e-7) {
+          for (let i = 1; i < numSteps; i++) {
+            const f = i / numSteps;
+            const c1 = Math.sin((1 - f) * omega) / sinOmega;
+            const c2 = Math.sin(f * omega) / sinOmega;
+            const x = c1 * x1 + c2 * x2;
+            const y = c1 * y1 + c2 * y2;
+            const z = c1 * z1 + c2 * z2;
+            const lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+            const lng = wrapLongitude(toDeg(Math.atan2(y, x)));
+            rawPoints.push([lat, lng]);
+          }
+        }
+        rawPoints.push([b.lat, wrapLongitude(b.lng)]);
+      }
+
+      // Split into continuous segments whenever longitude crosses +/- 180 deg
+      const segments = [];
+      let currentSeg = [rawPoints[0]];
+
+      for (let i = 1; i < rawPoints.length; i++) {
+        const prev = rawPoints[i - 1];
+        const curr = rawPoints[i];
+        const dLng = curr[1] - prev[1];
+
+        if (Math.abs(dLng) > 180) {
+          // Interpolate exact crossing latitude at +/- 180 deg
+          const sign = prev[1] >= 0 ? 1 : -1;
+          const boundaryLng = sign * 180;
+          const adjustedCurrLng = curr[1] + sign * 360;
+          const t = (boundaryLng - prev[1]) / (adjustedCurrLng - prev[1]);
+          const crossLat = prev[0] + t * (curr[0] - prev[0]);
+
+          currentSeg.push([crossLat, boundaryLng]);
+          segments.push(currentSeg);
+          currentSeg = [[crossLat, -boundaryLng], curr];
+        } else {
+          currentSeg.push(curr);
+        }
+      }
+      if (currentSeg.length > 0) segments.push(currentSeg);
+
+      return segments;
+    }
+
+    /**
+     * Compute apparent planar Web Mercator chord length (in nominal km) vs true geodesic length
+     */
+    function computeMercatorChordDistKm(lat1, lng1, lat2, lng2) {
+      const clampLat = lat => Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const mercY = lat => Math.log(Math.tan(Math.PI / 4 + toRad(clampLat(lat)) / 2));
+      const dX = toRad(wrapLongitude(lng2 - lng1));
+      const dY = mercY(lat2) - mercY(lat1);
+      // Scale by equatorial Earth radius for direct comparison against true geodesic distance
+      return (WGS84.a / 1000) * Math.sqrt(dX * dX + dY * dY);
+    }
+
+    /**
+     * Format distance according to selected unit
+     */
+    function formatDist(km, includeUnit = true) {
+      const cfg = UNIT_CONFIG[state.unit];
+      const val = km * cfg.factor;
+      const formatted = val >= 1000
+        ? val.toLocaleString(undefined, { maximumFractionDigits: cfg.decimals })
+        : val.toFixed(cfg.decimals);
+      return includeUnit ? `${formatted} ${cfg.label}` : formatted;
+    }
+
+    /**
+     * Format azimuth angle with cardinal compass octant (e.g., "068.4° ENE")
+     */
+    function formatBearing(deg) {
+      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+      const idx = Math.round(normalizeBearing(deg) / 22.5) % 16;
+      return `${deg.toFixed(1)}° ${dirs[idx]}`;
+    }
+
+    /**
+     * Canonical key for an unordered pair of node IDs
+     */
+    function getPairKey(idA, idB) {
+      return idA < idB ? `${idA}__${idB}` : `${idB}__${idA}`;
+    }
+
+    /**
+     * Kruskal's Algorithm for Minimum Spanning Tree (MST)
+     */
+    function computeMST(nodes, sortedEdges) {
+      const parent = new Map(nodes.map(n => [n.id, n.id]));
+      const find = (x) => {
+        if (parent.get(x) !== x) parent.set(x, find(parent.get(x)));
+        return parent.get(x);
+      };
+      const union = (a, b) => {
+        const ra = find(a);
+        const rb = find(b);
+        if (ra === rb) return false;
+        parent.set(ra, rb);
+        return true;
+      };
+
+      const mstKeys = new Set();
+      let totalKm = 0;
+
+      for (const edge of sortedEdges) {
+        if (union(edge.a.id, edge.b.id)) {
+          mstKeys.add(edge.key);
+          totalKm += edge.distKm;
+        }
+      }
+      return { mstKeys, totalKm };
+    }
+
+    /**
+     * Nearest-Neighbor + 2-Opt Heuristic for Traveling Salesperson Tour (TSP)
+     */
+    function computeTSP(nodes, distLookup) {
+      const n = nodes.length;
+      if (n < 2) return { tspKeys: new Set(), totalKm: 0 };
+      if (n === 2) {
+        const key = getPairKey(nodes[0].id, nodes[1].id);
+        return { tspKeys: new Set([key]), totalKm: distLookup.get(key) || 0 };
+      }
+
+      const unvisited = new Set(nodes.map((_, i) => i));
+      const tour = [0];
+      unvisited.delete(0);
+
+      while (unvisited.size > 0) {
+        const curr = tour[tour.length - 1];
+        let bestNext = -1;
+        let bestDist = Infinity;
+        for (const cand of unvisited) {
+          const d = distLookup.get(getPairKey(nodes[curr].id, nodes[cand].id));
+          if (d < bestDist) {
+            bestDist = d;
+            bestNext = cand;
+          }
+        }
+        tour.push(bestNext);
+        unvisited.delete(bestNext);
+      }
+
+      // 2-Opt improvement pass
+      const dIdx = (i, j) => distLookup.get(getPairKey(nodes[tour[i]].id, nodes[tour[j]].id));
+      let improved = true;
+      let guard = 0;
+      while (improved && guard++ < 60) {
+        improved = false;
+        for (let i = 0; i < n - 1; i++) {
+          for (let k = i + 2; k < n; k++) {
+            if (i === 0 && k === n - 1) continue;
+            const iNext = (i + 1) % n;
+            const kNext = (k + 1) % n;
+            const before = dIdx(i, iNext) + dIdx(k, kNext);
+            const after = dIdx(i, k) + dIdx(iNext, kNext);
+            if (after + 1e-9 < before) {
+              const reversed = tour.slice(i + 1, k + 1).reverse();
+              tour.splice(i + 1, k - i, ...reversed);
+              improved = true;
+            }
+          }
+        }
+      }
+
+      const tspKeys = new Set();
+      let totalKm = 0;
+      for (let i = 0; i < n; i++) {
+        const u = nodes[tour[i]].id;
+        const v = nodes[tour[(i + 1) % n]].id;
+        const key = getPairKey(u, v);
+        tspKeys.add(key);
+        totalKm += distLookup.get(key) || 0;
+      }
+      return { tspKeys, totalKm };
+    }
+
+    /**
+     * Interpolate color from Emerald (#10b981) -> Amber (#f59e0b) -> Rose (#f43f5e)
+     */
+    function getEdgeColor(ratio) {
+      const r = Math.max(0, Math.min(1, ratio));
+      if (r < 0.5) {
+        const t = r * 2;
+        const red = Math.round(16 + (245 - 16) * t);
+        const green = Math.round(185 + (158 - 185) * t);
+        const blue = Math.round(129 + (11 - 129) * t);
+        return `rgb(${red}, ${green}, ${blue})`;
+      } else {
+        const t = (r - 0.5) * 2;
+        const red = Math.round(245 + (244 - 245) * t);
+        const green = Math.round(158 + (63 - 158) * t);
+        const blue = Math.round(11 + (94 - 11) * t);
+        return `rgb(${red}, ${green}, ${blue})`;
+      }
+    }
+
+    // =========================================================================
+    // 4. NODE & MARKER MANAGEMENT
+    // =========================================================================
+
+    function buildPopupContent(node) {
+      const wrap = document.createElement('div');
+      wrap.className = 'min-w-[180px] space-y-2 text-xs font-sans';
+      wrap.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="px-1.5 py-0.5 rounded bg-blue-600 text-white font-bold text-[10px]">${node.code}</span>
+          <span class="font-mono text-[10px] text-slate-400">${node.lat.toFixed(4)}, ${node.lng.toFixed(4)}</span>
+        </div>
+        <div>
+          <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Point Label</label>
+          <input type="text" value="${escapeHtml(node.name)}" class="popup-name-input w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="flex justify-end pt-1">
+          <button type="button" class="popup-del-btn px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 font-semibold text-[11px] transition">
+            Delete Point
+          </button>
+        </div>
+      `;
+
+      const input = wrap.querySelector('.popup-name-input');
+      input.addEventListener('change', (e) => {
+        if (e.target.value.trim()) {
+          node.name = e.target.value.trim();
+          recalculateAll();
+        }
+      });
+
+      const delBtn = wrap.querySelector('.popup-del-btn');
+      delBtn.addEventListener('click', () => {
+        map.closePopup();
+        removeNode(node.id);
+      });
+
+      return wrap;
+    }
+
+    function addNode(lat, lng, customName = null) {
+      const wrappedLng = wrapLongitude(lng);
+      const code = `P${state.nextCounter++}`;
+      const id = `node_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const name = customName || code;
+
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="geograph-node-icon" style="width:28px;height:28px;">${code}</div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14],
+      });
+
+      const marker = L.marker([lat, wrappedLng], {
+        icon,
+        draggable: true,
+        autoPan: true,
+      }).addTo(map);
+
+      const node = { id, code, name, lat, lng: wrappedLng, marker };
+
+      marker.bindPopup(() => buildPopupContent(node));
+
+      marker.on('drag', (e) => {
+        const pos = e.target.getLatLng();
+        node.lat = pos.lat;
+        node.lng = wrapLongitude(pos.lng);
+        recalculateAll();
+      });
+
+      marker.on('dragend', (e) => {
+        const pos = e.target.getLatLng();
+        node.lat = pos.lat;
+        node.lng = wrapLongitude(pos.lng);
+        recalculateAll();
+      });
+
+      state.nodes.push(node);
+      recalculateAll();
+      return node;
+    }
+
+    function removeNode(id) {
+      const idx = state.nodes.findIndex(n => n.id === id);
+      if (idx === -1) return;
+      const [removed] = state.nodes.splice(idx, 1);
+      if (removed && removed.marker) {
+        map.removeLayer(removed.marker);
+      }
+      if (state.highlightedPairKey && state.highlightedPairKey.includes(id)) {
+        state.highlightedPairKey = null;
+      }
+      recalculateAll();
+    }
+
+    function undoLastNode() {
+      if (state.nodes.length === 0) return;
+      const last = state.nodes[state.nodes.length - 1];
+      removeNode(last.id);
+      showToast(`Removed ${last.name}`);
+    }
+
+    function clearAllNodes() {
+      state.nodes.forEach(n => {
+        if (n.marker) map.removeLayer(n.marker);
+      });
+      state.nodes = [];
+      state.nextCounter = 1;
+      state.highlightedPairKey = null;
+      recalculateAll();
+    }
+
+    // =========================================================================
+    // 5. CORE RECALCULATION & RENDERING PIPELINE
+    // =========================================================================
+
+    function recalculateAll() {
+      const n = state.nodes.length;
+      const edges = [];
+      const distLookup = new Map();
+
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const a = state.nodes[i];
+          const b = state.nodes[j];
+          const geo = computeGeodesic(a.lat, a.lng, b.lat, b.lng);
+          const mercatorKm = computeMercatorChordDistKm(a.lat, a.lng, b.lat, b.lng);
+          const distortionPct = geo.distKm > 1e-6 ? ((mercatorKm - geo.distKm) / geo.distKm) * 100 : 0;
+          const key = getPairKey(a.id, b.id);
+          edges.push({
+            key,
+            a,
+            b,
+            distKm: geo.distKm,
+            fwdAzimuth: geo.fwdAzimuth,
+            revAzimuth: geo.revAzimuth,
+            mercatorKm,
+            distortionPct
+          });
+          distLookup.set(key, geo.distKm);
+        }
+      }
+
+      // Sort edges ascending
+      edges.sort((x, y) => x.distKm - y.distKm);
+      state.edges = edges;
+
+      const minKm = edges.length > 0 ? edges[0].distKm : 0;
+      const maxKm = edges.length > 0 ? edges[edges.length - 1].distKm : 0;
+      const totalKnKm = edges.reduce((acc, e) => acc + e.distKm, 0);
+
+      const { mstKeys, totalKm: mstTotalKm } = computeMST(state.nodes, edges);
+      const { tspKeys, totalKm: tspTotalKm } = computeTSP(state.nodes, distLookup);
+
+      // Update Map Polylines
+      renderMapEdges(edges, minKm, maxKm, mstKeys, tspKeys);
+
+      // Update KPI Cards & Badges
+      document.getElementById('stat-nodes').textContent = n;
+      document.getElementById('stat-pairs').textContent = edges.length;
+      document.getElementById('badge-edges-count').textContent = edges.length;
+      document.getElementById('tab-nodes-count').textContent = n;
+
+      document.getElementById('stat-min').textContent = edges.length ? formatDist(minKm) : '--';
+      document.getElementById('stat-max').textContent = edges.length ? formatDist(maxKm) : '--';
+      document.getElementById('stat-mst').textContent = n >= 2 ? formatDist(mstTotalKm) : '--';
+      document.getElementById('stat-total-kn').textContent = edges.length ? formatDist(totalKnKm) : '--';
+
+      // Render Side Panel Views
+      renderDistanceMatrix(distLookup, minKm, maxKm);
+      renderSortedPairsList(edges, minKm, maxKm, mstKeys);
+      renderNodesList();
+
+      // Update Challenge Score if active
+      evaluateCurrentChallenge();
+    }
+
+    function renderMapEdges(edges, minKm, maxKm, mstKeys, tspKeys) {
+      edgeLayerGroup.clearLayers();
+      state.polylines.clear();
+
+      const span = maxKm - minKm;
+      const numSteps = edges.length > 35 ? 36 : 72;
+
+      edges.forEach((edge) => {
+        const isHighlighted = state.highlightedPairKey === edge.key;
+        const inMST = mstKeys.has(edge.key);
+        const inTSP = tspKeys.has(edge.key);
+
+        // Determine visibility & styling based on overlayMode
+        let color = span > 0 ? getEdgeColor((edge.distKm - minKm) / span) : '#10b981';
+        let weight = 2.5;
+        let opacity = edges.length > 25 ? 0.48 : 0.82;
+        let dashArray = null;
+
+        if (state.overlayMode === 'mst') {
+          if (!inMST) {
+            opacity = 0.14;
+            weight = 1.5;
+            dashArray = '4, 6';
+          } else {
+            color = '#10b981';
+            weight = 4;
+            opacity = 0.95;
+          }
+        } else if (state.overlayMode === 'tsp') {
+          if (!inTSP) {
+            opacity = 0.14;
+            weight = 1.5;
+            dashArray = '4, 6';
+          } else {
+            color = '#6366f1';
+            weight = 4;
+            opacity = 0.95;
+          }
+        }
+
+        if (isHighlighted) {
+          color = '#38bdf8';
+          weight = 5.5;
+          opacity = 1;
+          dashArray = null;
+        }
+
+        // Optional planar Web Mercator chord comparison line
+        if (state.showMercatorChord) {
+          const isActiveInOverlay =
+            state.overlayMode === 'all' ||
+            (state.overlayMode === 'mst' && inMST) ||
+            (state.overlayMode === 'tsp' && inTSP) ||
+            isHighlighted;
+
+          if (isActiveInOverlay) {
+            L.polyline(
+              [
+                [edge.a.lat, wrapLongitude(edge.a.lng)],
+                [edge.b.lat, wrapLongitude(edge.b.lng)],
+              ],
+              {
+                color: isHighlighted ? '#f59e0b' : '#94a3b8',
+                weight: isHighlighted ? 2.5 : 1.5,
+                opacity: isHighlighted ? 0.95 : 0.55,
+                dashArray: '5, 6',
+                interactive: false,
+              }
+            ).addTo(edgeLayerGroup);
+          }
+        }
+
+        // Sample true curved geodesic / great-circle arc (split cleanly across +/- 180 deg)
+        const arcSegments = sampleGeodesicArcSegments(edge.a, edge.b, numSteps);
+        const line = L.polyline(arcSegments, {
+          color,
+          weight,
+          opacity,
+          dashArray,
+          interactive: true,
+        });
+
+        const shouldShowTooltip =
+          isHighlighted ||
+          (state.showLabels &&
+            (state.overlayMode === 'all'
+              ? edges.length <= 28
+              : state.overlayMode === 'mst'
+              ? inMST
+              : inTSP));
+
+        if (shouldShowTooltip) {
+          const bearingText = ` • ${edge.fwdAzimuth.toFixed(0)}°`;
+          const distortionText =
+            state.showMercatorChord && isHighlighted
+              ? ` (Mercator ${edge.distortionPct >= 0 ? '+' : ''}${edge.distortionPct.toFixed(1)}%)`
+              : '';
+          line.bindTooltip(`${formatDist(edge.distKm)}${bearingText}${distortionText}`, {
+            permanent: true,
+            direction: 'center',
+            className: 'edge-distance-tooltip',
+          });
+        }
+
+        line.on('mouseover', () => highlightPair(edge.key, false));
+        line.on('mouseout', () => highlightPair(null, false));
+
+        line.addTo(edgeLayerGroup);
+        state.polylines.set(edge.key, line);
+      });
+    }
+
+    function highlightPair(pairKey, redrawAll = true) {
+      if (state.highlightedPairKey === pairKey) return;
+      state.highlightedPairKey = pairKey;
+
+      // Update Mercator chord distortion readout pill if active
+      const pill = document.getElementById('chord-distortion-pill');
+      if (pill && state.showMercatorChord) {
+        const edge = pairKey ? state.edges.find(e => e.key === pairKey) : null;
+        if (edge) {
+          const sign = edge.distortionPct >= 0 ? '+' : '';
+          pill.textContent = `${edge.a.code}↔${edge.b.code}: Geodesic ${formatDist(edge.distKm)} vs Mercator ${formatDist(edge.mercatorKm)} (${sign}${edge.distortionPct.toFixed(1)}%)`;
+        } else {
+          pill.textContent = 'Hover edge for Mercator distortion';
+        }
+      }
+
+      if (redrawAll) {
+        recalculateAll();
+      } else {
+        // Lightweight style update without full DOM rebuild
+        const edges = state.edges;
+        if (!edges.length) return;
+        const minKm = edges[0].distKm;
+        const maxKm = edges[edges.length - 1].distKm;
+        const distLookup = new Map(edges.map(e => [e.key, e.distKm]));
+        const { mstKeys } = computeMST(state.nodes, edges);
+        const { tspKeys } = computeTSP(state.nodes, distLookup);
+        renderMapEdges(edges, minKm, maxKm, mstKeys, tspKeys);
+      }
+    }
+
+    // =========================================================================
+    // 6. SIDE PANEL RENDERERS (MATRIX, PAIRS, NODES)
+    // =========================================================================
+
+    function renderDistanceMatrix(distLookup, minKm, maxKm) {
+      const emptyEl = document.getElementById('matrix-empty');
+      const containerEl = document.getElementById('matrix-container');
+      const hintEl = document.getElementById('matrix-hint');
+      const tableEl = document.getElementById('distance-matrix-table');
+
+      if (state.nodes.length === 0) {
+        emptyEl.classList.remove('hidden');
+        containerEl.classList.add('hidden');
+        hintEl.classList.add('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      containerEl.classList.remove('hidden');
+      hintEl.classList.remove('hidden');
+
+      let html = '<thead><tr class="bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700">';
+      html += '<th class="p-2 sticky left-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-400 font-semibold">Node</th>';
+      state.nodes.forEach(colNode => {
+        html += `<th class="p-2 text-center font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap" title="${escapeHtml(colNode.name)}">${colNode.code}</th>`;
+      });
+      html += '</tr></thead><tbody class="divide-y divide-slate-200/70 dark:divide-slate-800">';
+
+      state.nodes.forEach((rowNode) => {
+        html += `<tr>`;
+        html += `<th class="p-2 sticky left-0 z-10 bg-white dark:bg-slate-900 font-bold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap" title="${escapeHtml(rowNode.name)}">${rowNode.code}</th>`;
+
+        state.nodes.forEach((colNode) => {
+          if (rowNode.id === colNode.id) {
+            html += `<td class="p-2 text-center text-slate-300 dark:text-slate-700 bg-slate-50/50 dark:bg-slate-950/30">0</td>`;
+          } else {
+            const key = getPairKey(rowNode.id, colNode.id);
+            const distKm = distLookup.get(key);
+            const isMin = state.edges.length > 1 && Math.abs(distKm - minKm) < 1e-6;
+            const isMax = state.edges.length > 1 && Math.abs(distKm - maxKm) < 1e-6;
+
+            let badgeClass = 'hover:bg-blue-500/15 cursor-pointer transition';
+            if (isMin) badgeClass += ' text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10';
+            else if (isMax) badgeClass += ' text-rose-600 dark:text-rose-400 font-bold bg-rose-500/10';
+
+            html += `<td data-pair="${key}" class="matrix-cell p-2 text-center whitespace-nowrap ${badgeClass}">${formatDist(distKm, false)}</td>`;
+          }
+        });
+        html += `</tr>`;
+      });
+
+      html += '</tbody>';
+      tableEl.innerHTML = html;
+
+      // Attach hover listeners to matrix cells
+      tableEl.querySelectorAll('.matrix-cell').forEach(cell => {
+        cell.addEventListener('mouseenter', () => highlightPair(cell.dataset.pair, false));
+        cell.addEventListener('mouseleave', () => highlightPair(null, false));
+      });
+    }
+
+    function renderSortedPairsList(edges, minKm, maxKm, mstKeys) {
+      const listEl = document.getElementById('pairs-list');
+      if (edges.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">Place at least 2 points to compute pairs.</div>`;
+        return;
+      }
+
+      const span = maxKm - minKm;
+      listEl.innerHTML = edges.map((e, idx) => {
+        const ratio = span > 0 ? (e.distKm - minKm) / span : 0;
+        const color = getEdgeColor(ratio);
+        const isMst = mstKeys.has(e.key);
+        return `
+          <div data-pair="${e.key}" class="pair-row flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-blue-500/10 border border-slate-200/70 dark:border-slate-700/60 cursor-pointer transition">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[10px] font-mono text-slate-400 w-5">#${idx + 1}</span>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${color}"></span>
+              <div class="min-w-0">
+                <div class="truncate text-xs font-semibold">
+                  <span>${escapeHtml(e.a.name)}</span>
+                  <span class="text-slate-400 mx-1">↔</span>
+                  <span>${escapeHtml(e.b.name)}</span>
+                </div>
+                <div class="text-[10px] font-mono text-slate-400 truncate">
+                  Azimuth: ${formatBearing(e.fwdAzimuth)} → ${formatBearing(e.revAzimuth)}
+                </div>
+              </div>
+              ${isMst ? '<span class="px-1.5 py-0.2 text-[9px] font-bold rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">MST</span>' : ''}
+            </div>
+            <div class="font-mono text-xs font-bold shrink-0 ml-2 text-right">
+              <div>${formatDist(e.distKm)}</div>
+              ${state.showMercatorChord ? `<div class="text-[10px] font-normal text-amber-500">Merc ${e.distortionPct >= 0 ? '+' : ''}${e.distortionPct.toFixed(1)}%</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.pair-row').forEach(row => {
+        row.addEventListener('mouseenter', () => highlightPair(row.dataset.pair, false));
+        row.addEventListener('mouseleave', () => highlightPair(null, false));
+      });
+    }
+
+    function renderNodesList() {
+      const listEl = document.getElementById('nodes-list');
+      if (state.nodes.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">No nodes placed yet.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = state.nodes.map(node => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <span class="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">${node.code}</span>
+            <div class="min-w-0 flex-1">
+              <input type="text" data-node-id="${node.id}" value="${escapeHtml(node.name)}" class="node-rename-input w-full bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:underline truncate" />
+              <div class="text-[10px] font-mono text-slate-400">${node.lat.toFixed(5)}, ${node.lng.toFixed(5)}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button data-pan-id="${node.id}" title="Center on Map" class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 transition">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+            </button>
+            <button data-del-id="${node.id}" title="Delete Node" class="p-1.5 rounded-lg hover:bg-rose-500/15 text-rose-500 transition">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+
+      listEl.querySelectorAll('.node-rename-input').forEach(inp => {
+        inp.addEventListener('change', (e) => {
+          const n = state.nodes.find(x => x.id === inp.dataset.nodeId);
+          if (n && e.target.value.trim()) {
+            n.name = e.target.value.trim();
+            recalculateAll();
+          }
+        });
+      });
+
+      listEl.querySelectorAll('[data-pan-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const n = state.nodes.find(x => x.id === btn.dataset.panId);
+          if (n) map.flyTo([n.lat, n.lng], Math.max(map.getZoom(), 6));
+        });
+      });
+
+      listEl.querySelectorAll('[data-del-id]').forEach(btn => {
+        btn.addEventListener('click', () => removeNode(btn.dataset.delId));
+      });
+    }
+
+    // =========================================================================
+    // 7. CHALLENGE MINI-GAME ENGINE
+    // =========================================================================
+
+    function setAppMode(mode) {
+      state.appMode = mode;
+      const sandboxBtn = document.getElementById('mode-sandbox');
+      const challengeBtn = document.getElementById('mode-challenge');
+      const banner = document.getElementById('challenge-banner');
+
+      if (mode === 'challenge') {
+        challengeBtn.classList.add('bg-white', 'dark:bg-slate-900', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        challengeBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+        sandboxBtn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        sandboxBtn.classList.add('text-slate-600', 'dark:text-slate-400');
+        banner.classList.remove('hidden');
+        loadChallenge(state.challengeIdx);
+      } else {
+        sandboxBtn.classList.add('bg-white', 'dark:bg-slate-900', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        sandboxBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+        challengeBtn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        challengeBtn.classList.add('text-slate-600', 'dark:text-slate-400');
+        banner.classList.add('hidden');
+      }
+    }
+
+    function loadChallenge(idx) {
+      state.challengeIdx = idx % CHALLENGES.length;
+      const ch = CHALLENGES[state.challengeIdx];
+      document.getElementById('challenge-title').textContent = ch.title;
+      document.getElementById('challenge-desc').textContent = ch.desc;
+      evaluateCurrentChallenge();
+    }
+
+    function evaluateCurrentChallenge() {
+      if (state.appMode !== 'challenge') return;
+      const ch = CHALLENGES[state.challengeIdx];
+      const res = ch.evaluate(state.nodes, state.edges);
+      const scoreEl = document.getElementById('challenge-score');
+      const hintEl = document.getElementById('challenge-hint');
+
+      scoreEl.textContent = res.score === null ? '--%' : `${res.score}%`;
+      hintEl.textContent = res.hint;
+
+      if (res.score !== null && res.score >= 90) {
+        scoreEl.className = 'text-lg font-mono font-bold text-emerald-300';
+      } else if (res.score !== null && res.score >= 60) {
+        scoreEl.className = 'text-lg font-mono font-bold text-amber-300';
+      } else {
+        scoreEl.className = 'text-lg font-mono font-bold text-rose-300';
+      }
+    }
+
+    // =========================================================================
+    // 8. EXPORT & HELPERS
+    // =========================================================================
+
+    function exportCSV() {
+      if (state.nodes.length === 0) return showToast('Place points first before exporting.');
+      const factor = UNIT_CONFIG[state.unit].factor;
+      const unitLabel = UNIT_CONFIG[state.unit].label;
+      const modelLabel = state.geodesicModel === 'wgs84' ? 'WGS84 Ellipsoid' : 'Spherical Great-Circle';
+
+      const header = [`Node (${unitLabel} - ${modelLabel})`, ...state.nodes.map(n => `"${n.name} (${n.code})"`)].join(',');
+      const rows = state.nodes.map(r => {
+        const vals = state.nodes.map(c => {
+          if (r.id === c.id) return '0';
+          return (computeGeodesic(r.lat, r.lng, c.lat, c.lng).distKm * factor).toFixed(3);
+        });
+        return [`"${r.name} (${r.code})"`, ...vals].join(',');
+      });
+
+      const pairHeader = `\n\nFrom,To,Distance (${unitLabel}),Forward Azimuth (deg),Reverse Azimuth (deg),Mercator Distortion (%)`;
+      const pairRows = state.edges.map(e =>
+        `"${e.a.name} (${e.a.code})","${e.b.name} (${e.b.code})",${(e.distKm * factor).toFixed(4)},${e.fwdAzimuth.toFixed(2)},${e.revAzimuth.toFixed(2)},${e.distortionPct.toFixed(2)}`
+      );
+
+      downloadFile([header, ...rows, pairHeader, ...pairRows].join('\n'), `geograph-geodesic-${state.geodesicModel}-${state.unit}.csv`, 'text/csv');
+      showToast(`Exported ${modelLabel} CSV matrix & azimuths`);
+    }
+
+    function exportJSON() {
+      if (state.nodes.length === 0) return showToast('Place points first before exporting.');
+      const factor = UNIT_CONFIG[state.unit].factor;
+      const payload = {
+        geodesicModel: state.geodesicModel,
+        unit: UNIT_CONFIG[state.unit].label,
+        generatedAt: new Date().toISOString(),
+        nodes: state.nodes.map(n => ({ code: n.code, name: n.name, lat: n.lat, lng: n.lng })),
+        pairs: state.edges.map(e => ({
+          from: e.a.code,
+          to: e.b.code,
+          distance: Number((e.distKm * factor).toFixed(4)),
+          forwardAzimuthDeg: Number(e.fwdAzimuth.toFixed(3)),
+          reverseAzimuthDeg: Number(e.revAzimuth.toFixed(3)),
+          mercatorChordDistance: Number((e.mercatorKm * factor).toFixed(4)),
+          mercatorDistortionPct: Number(e.distortionPct.toFixed(2)),
+        })),
+      };
+      downloadFile(JSON.stringify(payload, null, 2), `geograph-geodesic-${state.geodesicModel}-${state.unit}.json`, 'application/json');
+      showToast('Exported JSON geodesic graph data');
+    }
+
+    function downloadFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function fitMapBounds() {
+      if (state.nodes.length === 0) return;
+      if (state.nodes.length === 1) {
+        map.flyTo([state.nodes[0].lat, state.nodes[0].lng], 6);
+        return;
+      }
+      const bounds = L.latLngBounds(state.nodes.map(n => [n.lat, n.lng]));
+      map.flyToBounds(bounds, { padding: [55, 55] });
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('translate-y-16', 'opacity-0');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('translate-y-16', 'opacity-0');
+      }, 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // 9. EVENT LISTENERS & BOOTSTRAP
+    // =========================================================================
+
+    // Unit buttons
+    document.querySelectorAll('.unit-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.unit = btn.dataset.unit;
+        document.querySelectorAll('.unit-btn').forEach(b => {
+          b.classList.remove('bg-blue-600', 'text-white');
+          b.classList.add('text-slate-600', 'dark:text-slate-400');
+        });
+        btn.classList.add('bg-blue-600', 'text-white');
+        btn.classList.remove('text-slate-600', 'dark:text-slate-400');
+        recalculateAll();
+      });
+    });
+
+    // Overlay mode buttons
+    document.querySelectorAll('.overlay-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.overlayMode = btn.dataset.overlay;
+        document.querySelectorAll('.overlay-btn').forEach(b => {
+          b.classList.remove('bg-blue-600', 'text-white');
+          b.classList.add('hover:bg-slate-100', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+        });
+        btn.classList.add('bg-blue-600', 'text-white');
+        btn.classList.remove('hover:bg-slate-100', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+        recalculateAll();
+      });
+    });
+
+    // Side panel tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('border-blue-600', 'text-blue-600', 'dark:text-blue-400');
+          b.classList.add('border-transparent', 'text-slate-500');
+        });
+        btn.classList.add('border-blue-600', 'text-blue-600', 'dark:text-blue-400');
+        btn.classList.remove('border-transparent', 'text-slate-500');
+
+        document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
+        document.getElementById(`view-${target}`).classList.remove('hidden');
+      });
+    });
+
+    // Toggle distance labels
+    document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels;
+      e.currentTarget.classList.toggle('bg-blue-500/15', state.showLabels);
+      e.currentTarget.classList.toggle('text-blue-600', state.showLabels);
+      e.currentTarget.classList.toggle('dark:text-blue-400', state.showLabels);
+      recalculateAll();
+    });
+
+    // Basemap selector
+    document.getElementById('basemap-select').addEventListener('change', (e) => {
+      applyBasemap(e.target.value, false);
+      const label = BASEMAPS[e.target.value]?.label || e.target.value;
+      showToast(`Switched basemap to ${label}`);
+    });
+
+    // Geodesic Earth Model toggle (WGS84 Ellipsoid vs Spherical Great-Circle)
+    function setGeodesicModel(model) {
+      state.geodesicModel = model;
+      const wgsBtn = document.getElementById('model-wgs84');
+      const sphBtn = document.getElementById('model-sphere');
+      if (model === 'wgs84') {
+        wgsBtn.classList.add('bg-blue-600', 'text-white');
+        wgsBtn.classList.remove('text-slate-600', 'dark:text-slate-300');
+        sphBtn.classList.remove('bg-blue-600', 'text-white');
+        sphBtn.classList.add('text-slate-600', 'dark:text-slate-300');
+        showToast('Switched to WGS84 Ellipsoidal Geodesic model');
+      } else {
+        sphBtn.classList.add('bg-blue-600', 'text-white');
+        sphBtn.classList.remove('text-slate-600', 'dark:text-slate-300');
+        wgsBtn.classList.remove('bg-blue-600', 'text-white');
+        wgsBtn.classList.add('text-slate-600', 'dark:text-slate-300');
+        showToast('Switched to Spherical Great-Circle model (R = 6371.01 km)');
+      }
+      recalculateAll();
+    }
+
+    document.getElementById('model-wgs84').addEventListener('click', () => setGeodesicModel('wgs84'));
+    document.getElementById('model-sphere').addEventListener('click', () => setGeodesicModel('sphere'));
+
+    // Mercator Chord Comparison toggle
+    document.getElementById('btn-mercator-chord').addEventListener('click', (e) => {
+      state.showMercatorChord = !state.showMercatorChord;
+      e.currentTarget.classList.toggle('bg-amber-500/15', state.showMercatorChord);
+      e.currentTarget.classList.toggle('text-amber-600', state.showMercatorChord);
+      e.currentTarget.classList.toggle('dark:text-amber-300', state.showMercatorChord);
+
+      const pill = document.getElementById('chord-distortion-pill');
+      if (pill) {
+        pill.classList.toggle('hidden', !state.showMercatorChord);
+        pill.textContent = 'Hover edge for Mercator distortion';
+      }
+      recalculateAll();
+      showToast(state.showMercatorChord ? 'Showing dashed Web Mercator chords & distortion' : 'Hidden Web Mercator chord comparison');
+    });
+
+    // Toggle UI dark/light mode
+    document.getElementById('btn-toggle-theme').addEventListener('click', () => {
+      document.documentElement.classList.toggle('dark');
+      recalculateAll();
+    });
+
+    // Controls
+    document.getElementById('btn-undo').addEventListener('click', undoLastNode);
+    document.getElementById('btn-clear').addEventListener('click', clearAllNodes);
+    document.getElementById('btn-fit').addEventListener('click', fitMapBounds);
+
+    // Sandbox vs Challenge Mode
+    document.getElementById('mode-sandbox').addEventListener('click', () => setAppMode('sandbox'));
+    document.getElementById('mode-challenge').addEventListener('click', () => setAppMode('challenge'));
+    document.getElementById('btn-next-challenge').addEventListener('click', () => {
+      clearAllNodes();
+      loadChallenge(state.challengeIdx + 1);
+    });
+
+    // Presets
+    document.getElementById('preset-select').addEventListener('change', (e) => {
+      const key = e.target.value;
+      if (!key || !PRESETS[key]) return;
+      clearAllNodes();
+      PRESETS[key].forEach(pt => addNode(pt.lat, pt.lng, pt.name));
+      fitMapBounds();
+      e.target.value = '';
+      showToast('Loaded preset coordinates');
+    });
+
+    // Exports
+    document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+    document.getElementById('btn-export-json').addEventListener('click', exportJSON);
+
+    // Initialize icons & load default starter triangle on boot
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      PRESETS['us-cities'].slice(0, 3).forEach(pt => addNode(pt.lat, pt.lng, pt.name));
+      fitMapBounds();
+    });
+  </script>
+</body>
+</html>
